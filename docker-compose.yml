@@ -1,0 +1,61 @@
+# Docker Compose configuration for Bill Adjudication System
+
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: bill_adjudication_db
+    environment:
+      POSTGRES_DB: bill_adjudication
+      POSTGRES_USER: adjudication_user
+      POSTGRES_PASSWORD: adjudication_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./database/sample_data.sql:/docker-entrypoint-initdb.d/02-sample-data.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U adjudication_user -d bill_adjudication"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # FastAPI Application
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bill_adjudication_api
+    environment:
+      DATABASE_URL: postgresql://adjudication_user:adjudication_pass@postgres:5432/bill_adjudication
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./src:/app/src
+    command: uvicorn src.api:app --host 0.0.0.0 --port 8000 --reload
+
+  # Redis Cache (Optional)
+  redis:
+    image: redis:7-alpine
+    container_name: bill_adjudication_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:
